@@ -1,0 +1,111 @@
+`timescale 1ns/1ps
+
+module APB_tb;
+
+  // Testbench signals
+  reg         Pclk;
+  reg         Prst;
+  reg  [31:0] Paddr;
+  reg         Pselx;
+  reg         Penable;
+  reg         Pwrite;
+  reg  [31:0] Pwdata;
+  wire        Pready;
+  wire        Pslverr;
+  wire [31:0] Prdata;
+  wire [31:0] temp;
+
+  // Instantiate DUT
+  APB_MEM dut (
+    .Pclk(Pclk),
+    .Prst(Prst),
+    .Paddr(Paddr),
+    .Pselx(Pselx),
+    .Penable(Penable),
+    .Pwrite(Pwrite),
+    .Pwdata(Pwdata),
+    .Pready(Pready),
+    .Pslverr(Pslverr),
+    .Prdata(Prdata),
+    .temp(temp)
+  );
+
+  // Clock generation (100MHz = 10ns period)
+  initial Pclk = 0;
+  always #5 Pclk = ~Pclk;
+
+  // Task for APB write
+  task apb_write(input [31:0] addr, input [31:0] data);
+    begin
+      // Setup phase
+      @(posedge Pclk);
+      Paddr   = addr;
+      Pwdata  = data;
+      Pselx   = 1;
+      Pwrite  = 1;
+      Penable = 0;
+
+      // Access phase
+      @(posedge Pclk);
+      Penable = 1;
+
+      @(posedge Pclk);
+      // Deassert
+      Pselx   = 0;
+      Penable = 0;
+      Pwrite  = 0;
+    end
+  endtask
+
+  // Task for APB read
+  task apb_read(input [31:0] addr);
+    begin
+      // Setup phase
+      @(posedge Pclk);
+      Paddr   = addr;
+      Pselx   = 1;
+      Pwrite  = 0;
+      Penable = 0;
+
+      // Access phase
+      @(posedge Pclk);
+      Penable = 1;
+
+      @(posedge Pclk);
+      $display("Time %0t: Read addr %0d => data = %h", $time, addr, Prdata);
+
+      // Deassert
+      Pselx   = 0;
+      Penable = 0;
+    end
+  endtask
+
+  // Stimulus
+  initial begin
+    // Initialize inputs
+    Paddr   = 0;
+    Pselx   = 0;
+    Penable = 0;
+    Pwrite  = 0;
+    Pwdata  = 0;
+
+    // Reset
+    Prst = 0;
+    repeat(2) @(posedge Pclk);
+    Prst = 1;
+    $display("Reset deasserted at time %0t", $time);
+
+    // Write some values
+    apb_write(32'h0000_0004, 32'hDEADBEEF);
+    apb_write(32'h0000_0008, 32'h12345678);
+
+    // Read them back
+    apb_read(32'h0000_0004);
+    apb_read(32'h0000_0008);
+
+    // End simulation
+    #50;
+    $finish;
+  end
+
+endmodule
